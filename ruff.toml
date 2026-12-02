@@ -1,8 +1,8 @@
 # https://docs.astral.sh/ruff/configuration/
 
-# The oldest Python nydok supports (pyproject.toml), which HPVSpot runs. A newer target lets fixes
-# and formatting use syntax this version can't run.
-target-version = "py310"
+# The oldest Python nydok supports (pyproject.toml). A newer target lets fixes and formatting use
+# syntax this version can't run.
+target-version = "py312"
 
 line-length = 120
 indent-width = 4

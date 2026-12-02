@@ -3,16 +3,14 @@
 import functools
 import inspect
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 from ..schema import TestCase
 
 REQ_TESTCASE_TAG = "__req_testcase__"  # Attribute for storing metadata on the test functions
 
-R = TypeVar("R")
 
-
-def testcase(
+def testcase[R](
     req_id: str | list[str],
     testcase_id: str | None = None,
     desc: str = "",

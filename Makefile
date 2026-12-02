@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 
 GIT_REF ?= $(shell git rev-parse --verify --short HEAD)
-# Python in the image; CI also builds with the oldest supported, 3.10
+# Python in the image; CI also builds with the oldest supported, 3.12
 PYTHON_VERSION ?= 3.14
 IMAGE_NAME ?= nydok_$(GIT_REF)-$(USER)-py$(PYTHON_VERSION)
 

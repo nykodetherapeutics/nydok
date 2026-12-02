@@ -1,4 +1,4 @@
-# CI builds this with the oldest supported Python (HPVSpot's) and the newest
+# CI builds this with the oldest supported Python and the newest
 ARG PYTHON_VERSION=3.14
 FROM python:${PYTHON_VERSION}-slim-trixie AS base-image
 

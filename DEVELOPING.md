@@ -24,7 +24,7 @@ Developing using other tools is possible, but you'll have to configure linters, 
 
 ### Python versions
 
-nydok supports Python 3.10 and newer: HPVSpot, its main user, runs it on 3.10. The image uses Python 3.14 by default; set `PYTHON_VERSION` to use another, e.g. `make test PYTHON_VERSION=3.10`. CI runs the lint and tests on both.
+nydok supports Python 3.12 and newer. The image uses Python 3.14 by default; set `PYTHON_VERSION` to use another, e.g. `make test PYTHON_VERSION=3.12`. CI runs the lint and tests on both.
 
 ### Shell access
 

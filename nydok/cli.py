@@ -5,7 +5,6 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
 
 import click
 
@@ -18,8 +17,6 @@ from .report import (
     create_traceability_matrix,
 )
 from .schema import Requirement, RiskAssessment, TestCase
-
-F = TypeVar("F", bound=Callable[..., object])
 
 
 @click.group()
@@ -57,7 +54,7 @@ def _load_json(path: Path) -> _Results:
     )
 
 
-def _output_option(func: F) -> F:
+def _output_option[F: Callable[..., object]](func: F) -> F:
     """Add the `--output` option to a command."""
     return click.option(
         "--output",
@@ -68,7 +65,7 @@ def _output_option(func: F) -> F:
     )(func)
 
 
-def _repo_path_option(func: F) -> F:
+def _repo_path_option[F: Callable[..., object]](func: F) -> F:
     """Add the `--repo-path` option to a command."""
     return click.option(
         "--repo-path",
