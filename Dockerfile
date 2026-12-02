@@ -53,3 +53,7 @@ USER root
 
 # Nicer prompt for shell in dev containers
 RUN echo "PS1='[\[\e[31m\]\A\[\e[m\]] \[\e[33m\]\w\[\e[m\]: '" >> $HOME/.bashrc
+
+# Make runs the container as the host's UID (CI's is 1001). `poetry install` then reads the
+# config in $HOME and installs nydok into the venv. Debian's adduser makes $HOME 0700.
+RUN chmod -R a+rwX "$HOME" /software/venv
