@@ -1,8 +1,17 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from nydok import testcase
+from nydok.report import (
+    create_test_case_report,
+    create_test_overview_report,
+    create_traceability_matrix,
+)
+from nydok.schema import Requirement, TestCase
 
 SCRIPT_DIR = Path(__file__).parent
 
@@ -139,9 +148,7 @@ def test_risk_assessment_report(pytester):
     result.assert_outcomes(passed=2, failed=0)
 
     ra_output_file: Path = pytester.makefile(".md", "")
-    subprocess.check_call(
-        f"nydok report risk-assessment --output {ra_output_file.absolute()} nydok.json", shell=True
-    )
+    subprocess.check_call(f"nydok report risk-assessment --output {ra_output_file.absolute()} nydok.json", shell=True)
 
     with open(ra_output_file.absolute(), "r") as f:
         with open(SCRIPT_DIR / "snapshots" / "risk-report.md", "r") as expected:
@@ -188,9 +195,7 @@ def test_test_overview_report(pytester):
     result.assert_outcomes(passed=3, failed=2)
 
     tr_output_file: Path = pytester.makefile(".md", "")
-    subprocess.check_call(
-        f"nydok report test-overview --output {tr_output_file.absolute()} nydok.json", shell=True
-    )
+    subprocess.check_call(f"nydok report test-overview --output {tr_output_file.absolute()} nydok.json", shell=True)
 
     with open(tr_output_file.absolute(), "r") as f:
         with open(SCRIPT_DIR / "snapshots" / "test-overview.md", "r") as expected:
@@ -237,16 +242,14 @@ def test_test_case_report(pytester):
     result.assert_outcomes(passed=3, failed=2)
 
     tr_output_file: Path = pytester.makefile(".md", "")
-    subprocess.check_call(
-        f"nydok report test-cases --output {tr_output_file.absolute()} nydok.json", shell=True
-    )
+    subprocess.check_call(f"nydok report test-cases --output {tr_output_file.absolute()} nydok.json", shell=True)
 
     with open(tr_output_file.absolute(), "r") as f:
         with open(SCRIPT_DIR / "snapshots" / "test-cases.md", "r") as expected:
             assert expected.read() == f.read()
 
 
-@testcase(["FR650", "FR651", "FR660", "FR670"])
+@testcase(["FR650", "FR651", "FR660", "FR670", "FR671"])
 def test_code_change_report(pytester):
     pytester.plugins = ["nydok"]
 
@@ -274,8 +277,10 @@ def test_code_change_report(pytester):
                 {"id": "be5ab2735fff02364d09dca19cde8e61905368a3"},
                 # MR: Title 3
                 {"id": "f5f2a240d58d415b460911fa759eb25a08d1f427"},
-                #
+                # MR: Title 2, fast-forward merged after squashing
                 {"id": "268580c4cecca0c6957a7d0af5f0b3d080a9dcdd"},
+                # MR: Title 1, fast-forward merged
+                {"id": "7d2f0c4a9b1e3d5f6a8c0e2b4d6f8a0c2e4b6d8f"},
             ]
         )
 
@@ -298,6 +303,24 @@ def test_code_change_report(pytester):
                     "title": "Title 3",
                     "merged_at": "2022-05-25T10:27:10Z",
                     "merge_commit_sha": "f5f2a240d58d415b460911fa759eb25a08d1f427",
+                    "author": {"name": "Test user"},
+                    "reviewers": [{"name": "Test reviewer"}],
+                },
+                {
+                    "title": "Title 2",
+                    "merged_at": "2022-05-24T09:00:00Z",
+                    "merge_commit_sha": None,
+                    "squash_commit_sha": "268580c4cecca0c6957a7d0af5f0b3d080a9dcdd",
+                    "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a1b2c3d4",
+                    "author": {"name": "Test user"},
+                    "reviewers": [{"name": "Test reviewer"}],
+                },
+                {
+                    "title": "Title 1",
+                    "merged_at": "2022-05-23T15:00:00Z",
+                    "merge_commit_sha": None,
+                    "squash_commit_sha": None,
+                    "sha": "7d2f0c4a9b1e3d5f6a8c0e2b4d6f8a0c2e4b6d8f",
                     "author": {"name": "Test user"},
                     "reviewers": [{"name": "Test reviewer"}],
                 },
@@ -350,6 +373,8 @@ def test_pipeline_logs(pytester) -> None:
             headers={
                 "Authorization": "Bearer test-token",
             },
+            # GitLab's array syntax: with `scope=failed&scope=success` it would only list successful jobs
+            query_string="scope%5B%5D=failed&scope%5B%5D=success&per_page=100",
         ).respond_with_json(
             [
                 {"id": 1, "status": "success", "name": "job1"},
@@ -393,3 +418,48 @@ def test_pipeline_logs(pytester) -> None:
         os.environ["GITLAB_TOKEN"] = _gitlab_token
     if _gitlab_url:
         os.environ["GITLAB_URL"] = _gitlab_url
+
+
+def _req(_id, refs=()):
+    return Requirement(_id, f"Requirement {_id}", Path("x.spec.md"), 1, list(refs))
+
+
+def _tc(ids, testcase_id, skip=False):
+    return TestCase(ids, testcase_id, "", None, "test_func", None, [], skip, True)
+
+
+@testcase("FR540")
+def test_traceability_matrix_shared_and_circular_references():
+    # FR001 reaches UR001 both directly and through FR002
+    reqs = [_req("UR001"), _req("FR002", ["UR001"]), _req("FR001", ["UR001", "FR002"])]
+    report = create_traceability_matrix(reqs, [], categories=[("User req.", "UR")], base_prefix="FR")
+    assert re.search(r"^UR001 +\| FR001 ", report, re.MULTILINE)
+
+    # 20 layers of 3 requirements, each referencing all of the next layer: 3^20 paths, so each
+    # requirement must be traversed once, not once per path
+    reqs = [_req("UR001")]
+    for layer in range(20):
+        refs = [f"FR{layer + 1:02}{i}" for i in range(3)] if layer < 19 else ["UR001"]
+        reqs += [_req(f"FR{layer:02}{i}", refs) for i in range(3)]
+    report = create_traceability_matrix(reqs, [], categories=[("User req.", "UR")], base_prefix="FR")
+    assert len(re.findall(r"^UR001 +\| FR", report, re.MULTILINE)) == 60
+
+    reqs = [_req("FR001", ["FR002"]), _req("FR002", ["FR001"])]
+    with pytest.raises(RuntimeError, match="Circular reference"):
+        create_traceability_matrix(reqs, [], categories=[("User req.", "UR")], base_prefix="FR")
+
+
+@testcase("FR601")
+def test_reports_leave_out_skipped_test_cases_without_id():
+    reqs = [_req("FR001"), _req("FR002"), _req("FR003")]
+    test_cases = [
+        _tc(["FR002"], None, skip=True),
+        _tc(["FR001"], "TC001"),
+        _tc(["FR003"], None, skip=True),
+    ]
+
+    overview = create_test_overview_report(test_cases)
+    assert "TC001" in overview and "None" not in overview
+
+    report = create_test_case_report(reqs, test_cases)
+    assert "## TC001" in report and "None" not in report

@@ -1,109 +1,124 @@
+"""Collection of test results from JUnit XML files (`*.junit.xml`)."""
+
+import os
 import re
-from typing import Dict, List
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import lxml.etree  # type: ignore
 import pytest
 
 from ..exception import FailedTestCaseException
+from ..patterns import JUNIT_PATTERN
 from ..schema import TestCase
+from .options import get_option
 
-JUNIT_PATTERN = r"(?P<req_id>[A-Z,0-9]+)( \[(?P<refs>[A-Z,0-9]+)\])?: (?P<desc>.*)"
+if TYPE_CHECKING:
+    from _pytest._code.code import TerminalRepr, TracebackStyle
 
 
 class JUnitFile(pytest.File):
-    def collect(self):
-        with open(self.fspath) as f:
-            xml_data = lxml.etree.parse(f)
-            testsuites = xml_data.getroot()
+    """A JUnit XML file, with one JUnitItem per test case whose name matches the JUnit regex."""
 
-            pattern = re.compile(
-                self.session.config.getoption("nydok-junit-regex")
-                or self.session.config.getini("nydok-junit-regex")
-                or JUNIT_PATTERN
-            )
+    def collect(self) -> Iterator["JUnitItem"]:
+        """Yield one JUnitItem per matching test case name in each test suite, choosing among repeated reports."""
+        # Binary, so lxml decodes with the file's declared encoding rather than the locale's
+        with open(self.path, "rb") as f:
+            root = lxml.etree.parse(f).getroot()
+        # Every <testsuite>: the root may be one, and suites may be nested
+        testsuites = root.iter("testsuite")
 
-            for testsuite in testsuites.findall("testsuite"):
-                testcases = testsuite.findall("testcase")
+        pattern = re.compile(get_option(self.config, "nydok-junit-regex") or JUNIT_PATTERN)
 
-                # We allow several results for a testcase within a single testsuite
-                # If there are no failures, we select the first test case.
-                # If there are failures, we select the first failure.
-                chosen_testcases: Dict[str, JUnitItem] = {}
-                for testcase in testcases:
-                    name = testcase.attrib["name"]
-                    classname = testcase.attrib.get("classname", "")
-                    # file = testcase.attrib.get("file", "")
-                    # line_no = testcase.attrib.get("line", "")
+        for testsuite in testsuites:
+            # A test suite may report the same test case several times. The first failing one
+            # is used, else the first one that ran, else the first (skipped) one.
+            chosen_testcases: dict[str, JUnitItem] = {}
+            for testcase in testsuite.findall("testcase"):
+                name = testcase.attrib["name"]
+                classname = testcase.attrib.get("classname", "")
 
-                    failures: List[str] = []
-                    for failure in testcase.findall("failure"):
-                        failures.append(failure.text)
+                # <error> is a test that crashed, so it fails like a <failure>.
+                # Either may have only a message attribute and no text.
+                failures: list[str] = [
+                    failure.text or failure.get("message") or ""
+                    for failure in [*testcase.findall("failure"), *testcase.findall("error")]
+                ]
+                skip = testcase.find("skipped")
+                skipped = None if skip is None else (skip.text or skip.get("message") or "")
 
-                    skipped: List[str] = []
-                    for skip in testcase.findall("skipped"):
-                        skipped.append(skip.text)
+                for match in pattern.finditer(name):
+                    groups = match.groupdict()
+                    test_case = TestCase(
+                        ids=groups["req_id"].split(","),
+                        testcase_id=None,
+                        desc=groups.get("desc") or "",
+                        io=None,
+                        func_name=classname,
+                        func_src=None,
+                        ref_ids=groups["refs"].split(",") if groups.get("refs") else [],
+                        skip=False,
+                        passed=not failures and skipped is None,
+                    )
+                    item = JUnitItem.from_parent(
+                        self, name=name, test_case=test_case, failures=failures, skipped=skipped
+                    )
+                    if name not in chosen_testcases or item.rank > chosen_testcases[name].rank:
+                        chosen_testcases[name] = item
 
-                    # testcase_data = {
-                    #     "path": self.fspath,
-                    #     "name": name,
-                    #     "file": file,
-                    #     "line_no": line_no,
-                    #     "failures": failures,
-                    #     "skipped": skipped,
-                    # }
-
-                    # Parse out references
-                    for re_result in re.finditer(pattern, name):
-                        matches = re_result.groupdict()
-                        refs = []
-                        if matches.get("refs"):
-                            refs = matches["refs"].split(",")
-                        test_case = TestCase(
-                            matches["req_id"].split(","),
-                            None,
-                            matches.get("desc"),
-                            None,
-                            classname,
-                            None,
-                            refs,
-                            False,
-                            not bool(failures),
-                        )
-                        if name not in chosen_testcases or (
-                            failures and not chosen_testcases[name].failures
-                        ):
-                            chosen_testcases[name] = JUnitItem.from_parent(
-                                self, name=name, test_case=test_case, failures=failures
-                            )
-
-                yield from chosen_testcases.values()
+            yield from chosen_testcases.values()
 
 
 class JUnitItem(pytest.Item):
+    """A test case from a JUnit file: fails on a reported failure or error, and is skipped if it didn't run.
+
+    A skipped test case doesn't pass, so neither do its requirements.
+    """
+
     def __init__(
         self,
-        name,
-        parent,
+        name: str,
+        parent: pytest.Collector,
         test_case: TestCase,
-        failures: List[str],
-    ):
+        failures: list[str],
+        skipped: str | None = None,
+    ) -> None:
+        """Create the item for a JUnit test case.
+
+        Args:
+            name: The test case's name in the JUnit file.
+            parent: The JUnit file.
+            test_case: The test case.
+            failures: The texts of its failures and errors.
+            skipped: The reason it was skipped ("" if none given); None if it ran.
+        """
         super().__init__(name, parent)
-        self.test_case: TestCase = test_case
-        self.failures: List[str] = failures
+        self.test_case = test_case
+        self.failures = failures
+        self.skipped = skipped
 
-    def runtest(self):
-        if not self.test_case.passed:
+    @property
+    def rank(self) -> int:
+        """Precedence among reports of the same test case in a suite: failed, then passed, then skipped."""
+        if self.failures:
+            return 2
+        return 0 if self.skipped is not None else 1
+
+    def runtest(self) -> None:
+        """Fail on a reported failure or error, and skip a test case reported as skipped."""
+        if self.failures:
             raise FailedTestCaseException()
+        if self.skipped is not None:
+            pytest.skip(self.skipped or "Reported as skipped in the JUnit file")
 
-    def repr_failure(self, excinfo):
-        """Called when self.runtest() raises an exception."""
-
+    def repr_failure(
+        self, excinfo: pytest.ExceptionInfo[BaseException], style: "TracebackStyle | None" = None
+    ) -> "str | TerminalRepr":
+        """Give the failure and error texts from the JUnit file."""
         if isinstance(excinfo.value, FailedTestCaseException):
-            return f"JUnit testcase '{self.test_case.desc}' is reported as failed: \n" + "\n".join(
-                self.failures
-            )
+            return f"JUnit testcase '{self.test_case.desc}' is reported as failed: \n" + "\n".join(self.failures)
+        return super().repr_failure(excinfo, style)
 
-        return super().repr_failure(excinfo)
-
-    def reportinfo(self):
-        return self.fspath, None, f"JUnitTestCase: {self.name}"
+    def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
+        """Locate the item at its JUnit file, which has no line numbers."""
+        return self.path, None, f"JUnitTestCase: {self.name}"
