@@ -54,11 +54,9 @@ def testcase[R](
     req_ids = req_id if isinstance(req_id, list) else [req_id]
 
     def outer(func: Callable[..., R]) -> Callable[..., R]:
-        """Attach the TestCase to the test function, wrapped to receive the `io` test data."""
 
         @functools.wraps(func)
         def inner(*args: object, **kwargs: object) -> R:
-            """Call the test function, with the `io` test data if there is any."""
             if io_list:
                 kwargs["io"] = io_list
             return func(*args, **kwargs)

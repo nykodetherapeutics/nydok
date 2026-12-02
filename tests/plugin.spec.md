@@ -144,6 +144,7 @@ class TestCase {
 ### Functional requirements
 
 - FR200 [UR020]: Given two Test Cases referencing the same requirement ID, the second item must raise a `DuplicateRequirementException`.
+- FR210 [UR020]: A parametrized test function must be one Test Case, which passes only if every parameter set passes.
 
 
 ## SpecManager
@@ -160,10 +161,11 @@ The plugin supports JUnit result files as a source for test results. These files
 ### Functional requirements:
 
 - FR270 [UR045]: Plugin must support JUnit XML result files as test result source.
-- FR280 [UR045]: Given several test cases within a test suite sharing the same name, the plugin must select the first failing test case. If no test cases are failing, the first test case must be selected.
+- FR280 [UR045]: Given several test cases within a test suite sharing the same name, the plugin must select the first failing test case. If no test cases are failing, the first one that ran (not skipped) must be selected, else the first test case.
 - FR281 [UR045]: A JUnit test case with an `<error>` element must fail, like one with a `<failure>` element.
 - FR282 [UR045]: A JUnit `<failure>` or `<error>` element without text must be reported with its `message` attribute.
-- FR283 [UR045]: Plugin must support JUnit XML files whose root element is a single `<testsuite>`.
+- FR283 [UR045]: Plugin must support JUnit XML files whose root element is a single `<testsuite>`, and test suites nested in other test suites.
+- FR284 [UR045]: A JUnit test case with a `<skipped>` element must be skipped, and its requirements must not pass.
 
 
 ## Markdown extension
@@ -174,6 +176,7 @@ nydok includes a [Python-Markdown](https://python-markdown.github.io/) extension
 
 - FR290 [UR010]: The Markdown extension must render a block of requirements as a table, with a row per requirement holding its ID and description.
 - FR291 [UR040]: The Markdown extension must add a references column if any requirement in the block has references, left empty for those without.
+- FR292 [UR010]: The Markdown extension must render the lines of a block that follow its requirements as ordinary Markdown.
 
 ## Risk Assessment
 

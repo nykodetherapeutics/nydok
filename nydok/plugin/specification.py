@@ -48,18 +48,18 @@ class ReqItem(pytest.Item):
     """A requirement, passing if exactly one test case covers it and that test case passed."""
 
     def __init__(self, name: str, parent: pytest.Collector, req: Requirement) -> None:
-        """Create the item for a requirement."""
+        """Create the item; `duplicate_item` is set later if an earlier item has the same requirement ID."""
         super().__init__(name, parent)
         self.req = req
         self.duplicate_item: ReqItem | None = None
 
     def runtest(self) -> None:
-        """Fail if the requirement is duplicated, has no test case, or its test case failed.
+        """Fail if the requirement is duplicated, has no test case, or its test case didn't pass.
 
         Raises:
             DuplicateRequirementException: The requirement ID is defined more than once.
             MissingTestCaseException: No test case covers the requirement.
-            FailedTestCaseException: The requirement's test case failed.
+            FailedTestCaseException: The requirement's test case failed or was skipped.
         """
         if self.duplicate_item:
             raise DuplicateRequirementException()
@@ -93,10 +93,13 @@ class ReqItem(pytest.Item):
             return f"Requirement {req_info} is missing test case: \n\n{recipe}\n"
 
         if isinstance(excinfo.value, FailedTestCaseException):
-            return f"Requirement {req_info} test case failed. See corresponding test case for more details.\n"
+            return (
+                f"Requirement {req_info} test case failed or was skipped. "
+                "See corresponding test case for more details.\n"
+            )
 
         return super().repr_failure(excinfo, style)
 
     def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
-        """Give the item's location and description for pytest's report."""
+        """Locate the item at the requirement's line in its specification file."""
         return self.path, self.req.line_no, f"RequirementTest: {self.name} {self.req.desc}"

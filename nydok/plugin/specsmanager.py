@@ -26,7 +26,7 @@ class SpecsManager:
     """
 
     def __init__(self) -> None:
-        """Create an empty registry."""
+        """Create an empty registry; test case IDs are numbered from TC001."""
         self.test_cases: dict[str, TestCase] = {}
         self.requirements: dict[str, Requirement] = {}
         self.testcase_prefix = "TC"
@@ -44,7 +44,7 @@ class SpecsManager:
         return f"{self.testcase_prefix}{self.testcase_no:03}"
 
     def add_requirement(self, req: Requirement) -> None:
-        """Register a requirement."""
+        """Register a requirement; a later one with the same ID replaces it here (its ReqItem fails as a duplicate)."""
         self.requirements[req.id] = req
 
     def _add_test_case(self, req_id: str, test_case: TestCase) -> None:
@@ -54,21 +54,29 @@ class SpecsManager:
             raise DuplicateRequirementException(f"TestCase for id {req_id} is already added by {existing.func_name}.")
         self.test_cases[req_id] = test_case
 
-    def add_test_case(self, test_case: TestCase) -> None:
-        """Register a test case for each requirement it covers, numbering it unless it has an ID or is `skip`."""
+    def add_test_case(self, test_case: TestCase) -> bool:
+        """Register a test case for each requirement it covers, numbering it unless it has an ID or is `skip`.
+
+        Returns:
+            False if it was already registered: a parametrized test function runs once per parameter
+            set, with one TestCase.
+        """
+        if test_case.ids and self.test_cases.get(test_case.ids[0]) is test_case:
+            return False
         if not test_case.skip and not test_case.testcase_id:
             test_case.testcase_id = self._format_testcase_id()
             self.testcase_no += 1
 
         for _id in test_case.ids:
             self._add_test_case(_id, test_case)
+        return True
 
     def has_test_case(self, req_id: str) -> bool:
         """Check whether a test case covers a requirement."""
         return req_id in self.test_cases
 
     def requirement_passed(self, req_id: str) -> bool:
-        """Check whether the test case covering a requirement passed."""
+        """Check whether the test case covering a requirement passed; it must have one (`has_test_case`)."""
         return self.test_cases[req_id].passed
 
     def check_risk_assessment(self, permissible_risk_priority: str) -> None:
@@ -98,7 +106,7 @@ class SpecsManager:
                     raise ValueError(f"Risk assessment {ra_id}: mitigation_requirement_id '{req_id}' not found.")
 
     def to_json(self, path: Path) -> None:
-        """Write the requirements, test cases and risk assessments to a JSON file."""
+        """Write the results JSON, which the `nydok report` commands read; `test_cases` is keyed by requirement ID."""
         data = json.dumps(
             {
                 "test_cases": self.test_cases,

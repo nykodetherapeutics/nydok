@@ -55,6 +55,7 @@ The code review report reports on merged merge requests from Gitlab, listing the
 - FR651 [UR060]: If a tag is provided, the code review report must only display merge requests since the tag.
 - FR660 [UR060]: The code review report must display a table of all merge requests, ordered by date in descending order.
 - FR670 [UR060]: The code review report must display, for each merge request, the merge request commit, title, author, date and who approved the change.
+- FR671 [UR060]: The code review report must include merge requests merged without a merge commit (fast-forward), by their squash commit or, without one, their last commit.
 
 
 ## Pipeline logs report

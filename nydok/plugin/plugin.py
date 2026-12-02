@@ -20,7 +20,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("nydok", "Specification testing")
 
     def add_opt_ini(opt_name: str, help_text: str) -> None:
-        """Register a setting as both a command line option and an ini setting."""
         group.addoption(f"--{opt_name}", dest=opt_name, help=help_text, type=str)
         parser.addini(opt_name, help_text, type="string")
 
@@ -57,13 +56,19 @@ def _testcase_of(item: pytest.Item) -> TestCase | None:
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
     """Register each test's TestCase, and mark a Python test's TestCase passed if it passes."""
     test_case = item.test_case if isinstance(item, JUnitItem) else _testcase_of(item)
-    if test_case:
-        specs_manager.add_test_case(test_case)
+    first_run = specs_manager.add_test_case(test_case) if test_case else False
 
-    # Raises if the test fails, leaving `passed` False
-    result = yield
+    py_test_case = _testcase_of(item)
+    try:
+        result = yield
+    except BaseException:
+        if py_test_case:
+            py_test_case.passed = False
+        raise
 
-    if py_test_case := _testcase_of(item):
+    # A parametrized test function runs once per parameter set, with one TestCase: it passes only if
+    # every parameter set passes
+    if py_test_case and (first_run or py_test_case.passed):
         py_test_case.passed = True
     return result
 
@@ -99,7 +104,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 
 @pytest.hookimpl(tryfirst=True, wrapper=True)
 def pytest_sessionfinish(session: pytest.Session) -> Generator[None, object, object]:
-    """Write the results to the JSON file given by `nydok-output`, if any."""
+    """Write the results JSON given by `nydok-output`, if any, once all items have run."""
     result = yield
     if output := get_option(session.config, "nydok-output"):
         specs_manager.to_json(Path(output))

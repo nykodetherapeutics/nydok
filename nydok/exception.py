@@ -6,7 +6,7 @@ class DuplicateRequirementException(Exception):
 
 
 class FailedTestCaseException(Exception):
-    """The test case covering a requirement failed."""
+    """The test case covering a requirement failed or was skipped."""
 
 
 class MissingTestCaseException(Exception):

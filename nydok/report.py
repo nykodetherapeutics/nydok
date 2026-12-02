@@ -10,7 +10,6 @@ def _render_md_table(header: list[str], rows: list[list[str]], max_col_width: in
     """Render a Markdown table, padding each column to its widest cell, up to `max_col_width`."""
 
     def _md_table_row(cols: list[str], col_widths: list[int]) -> str:
-        """Render one table row, padding each cell to its column's width."""
         return " | ".join(f"{col:<{width}}" for col, width in zip(cols, col_widths, strict=True))
 
     max_col_size = [min(max(len(r[idx]) for r in [header, *rows]), max_col_width) for idx in range(len(header))]
@@ -41,6 +40,7 @@ def _traverse_ids_for_req(
     candidate_impl: list[TestCase],
     prefix: str,
     path: frozenset[str] = frozenset(),
+    cache: dict[str, set[str]] | None = None,
 ) -> set[str]:
     """Find the IDs with a prefix that a requirement references, directly or through other requirements.
 
@@ -51,6 +51,9 @@ def _traverse_ids_for_req(
         prefix: Prefix of the IDs to find, e.g. "UR".
         path: The IDs followed to reach `req`. Only those make a cycle: an ID reached along
             several paths (e.g. FR1 -> UR1 and FR1 -> FR2 -> UR1) is not one.
+        cache: Results of the referenced requirements by ID, for this `prefix`, so one reached along
+            several paths is traversed once. A cached requirement can't reach a cycle, or traversing
+            it would have raised.
 
     Returns:
         The IDs found.
@@ -58,6 +61,8 @@ def _traverse_ids_for_req(
     Raises:
         RuntimeError: The references are circular.
     """
+    if cache is None:
+        cache = {}
     result: set[str] = set()
 
     req_impl = next((i for i in candidate_impl if req.id in i.ids), None)
@@ -72,9 +77,11 @@ def _traverse_ids_for_req(
         else:
             # Traverse referenced (child) requirements to search for more matches
             if referenced_req := next((r for r in candidate_reqs if r.id == _id), None):
-                result.update(
-                    _traverse_ids_for_req(referenced_req, candidate_reqs, candidate_impl, prefix, path | {_id})
-                )
+                if _id not in cache:
+                    cache[_id] = _traverse_ids_for_req(
+                        referenced_req, candidate_reqs, candidate_impl, prefix, path | {_id}, cache
+                    )
+                result.update(cache[_id])
     return result
 
 
@@ -106,6 +113,7 @@ def create_traceability_matrix(
         header = [*(c[0] for c in categories), *header]
 
     rows: list[list[str]] = []
+    caches: dict[str, dict[str, set[str]]] = {prefix: {} for _, prefix in categories or []}
     for req in sorted(reqs, key=lambda x: x.id):
         # If base_prefix is given, table only relates to matching requirements
         if base_prefix and not req.id.startswith(base_prefix):
@@ -117,7 +125,7 @@ def create_traceability_matrix(
         used_prefix_ids: set[str] = set()
         if categories:
             for _, prefix in categories:
-                prefix_ids = _traverse_ids_for_req(req, reqs, test_cases, prefix)
+                prefix_ids = _traverse_ids_for_req(req, reqs, test_cases, prefix, cache=caches[prefix])
                 if prefix_ids:
                     category_entries.append(", ".join(sorted(prefix_ids)))
                     used_prefix_ids.update(prefix_ids)
@@ -343,13 +351,13 @@ def create_codereview_report(
     mrs = fetch_mergerequests(repo_path)
 
     # Filter the merge requests against the commits
-    to_include_mrs = [mr for mr in mrs if mr["merge_commit_sha"] in set(commits)]
+    to_include_mrs = [mr for mr in mrs if mr["commit_sha"] in set(commits)]
 
     report += _render_md_table(
         ["Commit", "Title", "Date", "Author", "Approver(s)"],
         [
             [
-                mr["merge_commit_sha"][:7],
+                mr["commit_sha"][:7],
                 mr["title"],
                 mr["merged_at"][:10],
                 mr["author"],

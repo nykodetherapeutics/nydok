@@ -55,7 +55,6 @@ def _load_json(path: Path) -> _Results:
 
 
 def _output_option[F: Callable[..., object]](func: F) -> F:
-    """Add the `--output` option to a command."""
     return click.option(
         "--output",
         "-o",
@@ -66,7 +65,6 @@ def _output_option[F: Callable[..., object]](func: F) -> F:
 
 
 def _repo_path_option[F: Callable[..., object]](func: F) -> F:
-    """Add the `--repo-path` option to a command."""
     return click.option(
         "--repo-path",
         "-r",
@@ -94,7 +92,7 @@ def _write(text: str, output: str) -> None:
 )
 @_output_option
 def traceability_matrix(result: str, base_prefix: str | None, categories: str | None, output: str) -> None:
-    """Write the traceability matrix of the requirements in a results JSON."""
+    """Write the traceability matrix; each --categories column follows references through other requirements."""
     category_pairs = None
     if categories:
         parts = categories.split(",")
@@ -114,7 +112,7 @@ def traceability_matrix(result: str, base_prefix: str | None, categories: str | 
 @click.argument("result", type=click.Path(exists=True))
 @_output_option
 def risk_assessment(result: str, output: str) -> None:
-    """Write the risk assessment tables of a results JSON."""
+    """Write the risk assessment tables, in HTML, of a results JSON."""
     data = _load_json(Path(result))
     _write(create_risk_report(data.risk_assessments), output)
 
@@ -123,7 +121,7 @@ def risk_assessment(result: str, output: str) -> None:
 @click.argument("result", type=click.Path(exists=True))
 @_output_option
 def test_overview(result: str, output: str) -> None:
-    """Write the test overview table of a results JSON."""
+    """Write the test overview table of a results JSON, one row per test case ID."""
     data = _load_json(Path(result))
     _write(create_test_overview_report(data.test_cases), output)
 
@@ -132,7 +130,7 @@ def test_overview(result: str, output: str) -> None:
 @click.argument("result", type=click.Path(exists=True))
 @_output_option
 def test_cases(result: str, output: str) -> None:
-    """Write the test case report of a results JSON."""
+    """Write the test case report of a results JSON, one section per test case ID."""
     data = _load_json(Path(result))
     _write(create_test_case_report(data.requirements, data.test_cases), output)
 
@@ -154,7 +152,7 @@ def test_cases(result: str, output: str) -> None:
 )
 @_output_option
 def code_review(repo_path: str, to_ref: str, from_ref: str | None, output: str) -> None:
-    """Write the code review report of a GitLab project's commit range."""
+    """Write the code review report of a GitLab commit range; needs GITLAB_URL and GITLAB_TOKEN."""
     _write(create_codereview_report(repo_path=repo_path, to_ref=to_ref, from_ref=from_ref), output)
 
 
@@ -175,7 +173,7 @@ def code_review(repo_path: str, to_ref: str, from_ref: str | None, output: str) 
 )
 @_output_option
 def pipeline_logs(repo_path: str, pipeline_id: int, job_names: str | None, output: str) -> None:
-    """Write the pipeline logs report of a GitLab pipeline."""
+    """Write the pipeline logs report of a GitLab pipeline; needs GITLAB_URL and GITLAB_TOKEN."""
     text = create_pipeline_logs_report(
         repo_path=repo_path,
         pipeline_id=pipeline_id,

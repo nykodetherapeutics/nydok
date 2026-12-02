@@ -28,7 +28,6 @@ def get_gitlab_token() -> str:
 
 
 def _session() -> requests.Session:
-    """Create an HTTP session authenticated with the GitLab token."""
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {get_gitlab_token()}"
     return session
@@ -79,7 +78,9 @@ def fetch_mergerequests(repo_path: str) -> list[dict[str, str]]:
     )
     return [
         {
-            "merge_commit_sha": mr["merge_commit_sha"],
+            # The commit that brought the merge request into the target branch. A fast-forward merge
+            # has no merge commit: then the squash commit, else the merge request's last commit.
+            "commit_sha": mr["merge_commit_sha"] or mr.get("squash_commit_sha") or mr["sha"],
             "title": mr["title"],
             "merged_at": mr["merged_at"],
             "author": mr["author"]["name"],
@@ -96,7 +97,8 @@ def get_pipeline_logs(repo_path: str, pipeline_id: int, job_names: list[str] | N
     api_jobs = _get_paginated_results(
         session,
         f"{project_url}/pipelines/{pipeline_id}/jobs",
-        {"scope": ["failed", "success"]},
+        # GitLab reads an array from `scope[]`; with a repeated `scope` it keeps only the last value
+        {"scope[]": ["failed", "success"]},
     )
 
     logs: dict[str, str] = {}

@@ -16,12 +16,22 @@ class NydokRequirementProcessor(BlockProcessor):
     RE = re.compile(DEFAULT_REQ_PATTERN)
 
     def test(self, parent: Element, block: str) -> bool:  # noqa: ARG002
-        """Check whether a block starts with a requirement."""
+        """Check whether a block starts with a requirement line; `run` then renders it."""
         return bool(self.RE.match(block))
 
     def run(self, parent: Element, blocks: list[str]) -> None:
-        """Render the requirements in the first block as a table, dropping its other lines."""
-        items = self.get_items(blocks.pop(0))
+        """Render the leading requirement lines of the first block as a table.
+
+        The rest of the block, from the first line that isn't a requirement, goes back to be parsed
+        as ordinary Markdown.
+        """
+        lines = blocks.pop(0).split("\n")
+        items = []
+        while lines and (m := self.RE.match(lines[0])):
+            items.append(m.groupdict())
+            lines.pop(0)
+        if lines:
+            blocks.insert(0, "\n".join(lines))
 
         req_table = SubElement(parent, "table")
         req_table.attrib["class"] = "nydok-requirements"
@@ -41,16 +51,12 @@ class NydokRequirementProcessor(BlockProcessor):
             desc_td.text = item["desc"]
             desc_td.attrib["class"] = "req-desc"
 
-    def get_items(self, block: str) -> list[dict[str, str | None]]:
-        """Parse the requirement lines of a block; `refs` is None for a requirement without references."""
-        return [m.groupdict() for line in block.split("\n") if (m := self.RE.match(line))]
-
 
 class NydokExtension(Extension):
-    """Nydok extension for Python-Markdown."""
+    """Python-Markdown extension rendering requirement lines as tables."""
 
     # Name set by Python-Markdown's API
     def extendMarkdown(self, md: Markdown) -> None:  # noqa: N802
-        """Register the requirement processor."""
+        """Register the requirement processor ahead of the list processor, which would render the lines as a list."""
         md.parser.blockprocessors.register(NydokRequirementProcessor(md.parser), "nydok", 100)
         md.registerExtension(self)

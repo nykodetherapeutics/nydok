@@ -12,7 +12,7 @@ class DataclassJsonEncoder(json.JSONEncoder):
     """JSON encoder that also handles data classes, paths and dates."""
 
     def default(self, o: object) -> object:
-        """Convert data classes, paths and dates, which the standard encoder can't handle."""
+        """Convert data classes, paths and dates (and datetimes) to JSON values."""
         if dataclasses.is_dataclass(o) and not isinstance(o, type):
             return dataclasses.asdict(o)
         if isinstance(o, Path):
